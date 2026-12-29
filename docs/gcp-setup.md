@@ -96,6 +96,10 @@ These are **repository variables** (not secrets) — they contain no sensitive d
 - **Short-lived tokens.** Each workflow run gets a token that expires in ~1 hour.
 - **No secrets stored.** The GitHub variables contain GCP resource paths, not credentials.
 
+## GitHub Actions: allow workflow PRs
+
+For the weekly data refresh to open a pull request (not only push a branch), enable **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**.
+
 ## What the workflow does
 
 1. Authenticates via WIF (exchanges GitHub OIDC token for GCP access token)

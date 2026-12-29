@@ -1,5 +1,9 @@
 name: Update GCP Roles Data
 
+# Opens a PR when scraped role data changes. Requires (repo Settings → Actions → General):
+# Workflow permissions → enable "Allow GitHub Actions to create and approve pull requests".
+# Otherwise gh pr create fails: "GitHub Actions is not permitted to create or approve pull requests".
+
 on:
   schedule:
     - cron: "0 6 * * 1"
@@ -61,13 +65,25 @@ jobs:
       - name: Check for changes
         id: diff
         run: |
-          git diff --quiet src/data/ public/gcp-roles.json && echo "changed=false" >> "$GITHUB_OUTPUT" || echo "changed=true" >> "$GITHUB_OUTPUT"
+          if git diff --quiet src/data/ public/gcp-roles.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Create PR with updated data
         if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATA_SOURCE: ${{ github.event.inputs.source || 'docs' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          existing_pr=$(gh pr list --head "$BRANCH_NAME" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing_pr" ]; then
+            gh pr close "$existing_pr" --comment "Superseded by newer roles data refresh." 2>/dev/null || true
+          fi
 
           git push origin --delete "$BRANCH_NAME" 2>/dev/null || true
 
@@ -76,27 +92,29 @@ jobs:
           git commit -m "chore: update GCP roles data $(date -u +%Y-%m-%d)"
           git push -u origin "$BRANCH_NAME"
 
-          existing_pr=$(gh pr list --head "$BRANCH_NAME" --state open --json number --jq '.[0].number // empty')
-          if [ -n "$existing_pr" ]; then
-            gh pr close "$existing_pr" --delete-branch 2>/dev/null || true
+          if ! gh label list --json name --jq '.[].name' | grep -qx 'automated'; then
+            gh label create automated --description "Opened by automation" --color "1D76DB" 2>/dev/null || true
           fi
 
+          pr_body_file=$(mktemp)
+          {
+            echo "## Automated roles data update"
+            echo ""
+            echo "The weekly fetch picked up changes in GCP predefined roles/permissions."
+            echo ""
+            echo "**Source:** ${DATA_SOURCE}"
+            echo "**What changed:** Updated role/permission data files with latest from GCP."
+            echo ""
+            echo "This PR was created automatically by the \`fetch-roles\` workflow."
+          } > "$pr_body_file"
+
+          pr_title="chore: update GCP roles data $(date -u +%Y-%m-%d)"
           pr_url=$(gh pr create \
-            --title "chore: update GCP roles data $(date -u +%Y-%m-%d)" \
-            --body "$(cat <<'EOF'
-          ## Automated roles data update
-
-          The weekly fetch picked up changes in GCP predefined roles/permissions.
-
-          **Source:** ${{ inputs.source || 'docs' }}
-          **What changed:** Updated role/permission data files with latest from GCP.
-
-          This PR was created automatically by the `fetch-roles` workflow.
-          EOF
-          )" \
-            --label "automated")
+            --base main \
+            --head "$BRANCH_NAME" \
+            --title "$pr_title" \
+            --body-file "$pr_body_file" \
+            --label automated)
 
           echo "Enabling auto-merge..."
-          gh pr merge "$pr_url" --auto --squash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          gh pr merge "$pr_url" --auto --squash || echo "::warning::Auto-merge not enabled (turn on in repo Settings → General → Allow auto-merge, or merge manually)."

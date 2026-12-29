@@ -36,6 +36,8 @@ A GitHub Actions workflow runs weekly and scrapes all predefined GCP roles and p
 2. **Alternatively** — if you have a GCP account, you can use the IAM REST API via [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation) for more complete data (see [docs/gcp-setup.md](./docs/gcp-setup.md))
 3. **Auto-PR** — if the data changed, the workflow opens a PR for review
 
+**Repo setting (required for auto-PR):** In **Settings → Actions → General**, under **Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. Without this, the job can push the update branch but `gh pr create` fails.
+
 ### Running locally
 
 ```bash
